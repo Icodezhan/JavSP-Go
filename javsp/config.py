@@ -191,6 +191,27 @@ class OpenAITranslateEngine(BaseConfig):
     api_key: str
     model: str
 
+class OllamaTranslateEngine(BaseConfig):
+    name: Literal['ollama']
+    # 默认使用 Ollama 的 OpenAI 兼容接口
+    url: Url | None = None
+    api_key: str = ''
+    model: str
+
+class LMStudioTranslateEngine(BaseConfig):
+    name: Literal['lmstudio']
+    # 默认使用 LM Studio 的 OpenAI 兼容接口
+    url: Url | None = None
+    api_key: str = ''
+    model: str
+
+class LocalTranslateEngine(BaseConfig):
+    name: Literal['local']
+    # 任意本地 OpenAI 兼容接口（llama.cpp / vLLM / Atomic Chat 等）
+    url: Url
+    api_key: str = ''
+    model: str
+
 class GoogleTranslateEngine(BaseConfig):
     name: Literal['google']
 
@@ -199,6 +220,9 @@ TranslateEngine: TypeAlias = Union[
         BingTranslateEngine,
         ClaudeTranslateEngine,
         OpenAITranslateEngine,
+        OllamaTranslateEngine,
+        LMStudioTranslateEngine,
+        LocalTranslateEngine,
         GoogleTranslateEngine,
         None]
 

@@ -150,7 +150,7 @@ summarizer:
 
 ################################
 translator:
-  # 翻译引擎，可选: google, bing, baidu, claude(haiku), openai （Google可以直接免费使用。留空表示禁用翻译功能）
+  # 翻译引擎，可选: google, bing, baidu, claude(haiku), openai, ollama, lmstudio, local （Google可以直接免费使用。留空表示禁用翻译功能）
   # 进阶功能的文档 https://github.com/Yuukiy/JavSP/wiki/Translation-%7C-%E7%BF%BB%E8%AF%91
   engine: null
   ## 使用百度翻译: {{{
@@ -180,6 +180,34 @@ translator:
   #   api_key: ''
   #   # 要使用的模型（默认使用 Groq 的 llama-3.1-70b-versatile 模型，若使用 OpenAI 官方 API 的话一般模型为 gpt-3.5-turbo）
   #   model: llama-3.1-70b-versatile
+  ## }}}
+  ## 使用Ollama本地模型翻译: {{{
+  # engine:
+  #   name: ollama
+  #   # 可选，默认 http://127.0.0.1:11434/v1/chat/completions（也可只填 http://127.0.0.1:11434）
+  #   url: 'http://127.0.0.1:11434/v1/chat/completions'
+  #   # Ollama 通常不需要 API Key，留空即可
+  #   api_key: ''
+  #   # 已通过 `ollama pull` 下载的模型名，如 qwen2.5:14b
+  #   model: 'qwen2.5:14b'
+  ## }}}
+  ## 使用LM Studio本地模型翻译: {{{
+  # engine:
+  #   name: lmstudio
+  #   # 可选，默认 http://127.0.0.1:1234/v1/chat/completions
+  #   url: 'http://127.0.0.1:1234/v1/chat/completions'
+  #   # LM Studio 通常不需要 API Key，留空即可
+  #   api_key: ''
+  #   # 在 LM Studio 中已加载的模型名
+  #   model: ''
+  ## }}}
+  ## 使用其他本地 OpenAI 兼容服务翻译（llama.cpp / vLLM / Atomic Chat 等）: {{{
+  # engine:
+  #   name: local
+  #   # 服务地址，可只填基础地址，程序会自动补全 /v1/chat/completions
+  #   url: 'http://127.0.0.1:1337'
+  #   api_key: ''
+  #   model: 'AtomicChat/Qwen4-35B-A3B-Uncensored-AD-IQ4_XS'
   ## }}}
   
   # 是否翻译各个字段

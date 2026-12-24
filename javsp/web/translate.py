@@ -8,17 +8,25 @@ import logging
 from pydantic_core import Url
 import requests
 from hashlib import md5
+from urllib.parse import urlparse, urlunparse
+import ipaddress
 
 
 __all__ = ['translate', 'translate_movie_info']
 
 
-from javsp.config import BaiduTranslateEngine, BingTranslateEngine, Cfg, ClaudeTranslateEngine, GoogleTranslateEngine, OpenAITranslateEngine, TranslateEngine
+from javsp.config import BaiduTranslateEngine, BingTranslateEngine, Cfg, ClaudeTranslateEngine, GoogleTranslateEngine, LMStudioTranslateEngine, LocalTranslateEngine, OllamaTranslateEngine, OpenAITranslateEngine, TranslateEngine
 from javsp.datatype import MovieInfo
 from javsp.web.base import read_proxy
 
 
 logger = logging.getLogger(__name__)
+
+# 本地模型引擎的默认接口地址
+LOCAL_DEFAULT_URLS = {
+    'ollama': 'http://127.0.0.1:11434/v1/chat/completions',
+    'lmstudio': 'http://127.0.0.1:1234/v1/chat/completions',
+}
 
 
 def translate_movie_info(info: MovieInfo):
@@ -54,6 +62,9 @@ def translate(texts, engine: Union[
         BingTranslateEngine,
         ClaudeTranslateEngine,
         OpenAITranslateEngine,
+        OllamaTranslateEngine,
+        LMStudioTranslateEngine,
+        LocalTranslateEngine,
         None
     ], actress=[]):
     """
@@ -106,9 +117,10 @@ def translate(texts, engine: Union[
                 err_msg = "{}: {}: {}".format(engine, result['error_code'], result['error_msg'])
         except Exception as e:
             err_msg = "{}: {}: Exception: {}".format(engine, -2, repr(e))
-    elif engine.name == 'openai':
+    elif engine.name in ('openai', 'ollama', 'lmstudio', 'local'):
         try:
-            result = openai_translate(texts, engine.url, engine.api_key, engine.model)
+            url = engine.url or LOCAL_DEFAULT_URLS.get(engine.name)
+            result = openai_translate(texts, url, engine.api_key, engine.model)
             if 'error_code' not in result:
                 rtn = {'trans': result}
             else:
@@ -219,13 +231,36 @@ def claude_translate(texts, api_key, to="zh_CN"):
         }
     return result
 
-def openai_translate(texts, url: Url, api_key: str, model: str, to="zh_CN"):
-    """使用 OpenAI 翻译文本（默认翻译为简体中文）"""
-    api_url = str(url)
-    headers = {
-        "Content-Type": "application/json",
-        "Authorization": f"Bearer {api_key}",
-    }
+def _normalize_chat_url(url: str) -> str:
+    """允许只填写服务地址（如 http://127.0.0.1:11434 或 .../v1），自动补全 OpenAI 兼容接口路径"""
+    parsed = urlparse(url)
+    path = parsed.path.rstrip('/')
+    if path == '':
+        path = '/v1/chat/completions'
+    elif path.endswith('/v1'):
+        path += '/chat/completions'
+    return urlunparse(parsed._replace(path=path))
+
+
+def _is_local_url(url: str) -> bool:
+    """判断URL是否指向本机或局域网（本地模型服务不应走代理）"""
+    host = urlparse(url).hostname or ''
+    if host in ('localhost', '0.0.0.0', '::1'):
+        return True
+    try:
+        ip = ipaddress.ip_address(host)
+        return ip.is_loopback or ip.is_private or ip.is_link_local
+    except ValueError:
+        return False
+
+
+def openai_translate(texts, url: Union[Url, str], api_key: str, model: str, to="zh_CN"):
+    """使用 OpenAI 兼容接口翻译文本（默认翻译为简体中文），也用于 Ollama / LM Studio 等本地模型"""
+    api_url = _normalize_chat_url(str(url))
+    local = _is_local_url(api_url)
+    headers = {"Content-Type": "application/json"}
+    if api_key:
+        headers["Authorization"] = f"Bearer {api_key}"
     data = {
          "messages": [
            {
@@ -240,19 +275,37 @@ def openai_translate(texts, url: Url, api_key: str, model: str, to="zh_CN"):
          "model": model,
          "temperature": 0,
          "max_tokens": 1024,
+         "stream": False,
     }
-    r = requests.post(api_url, headers=headers, json=data)
+    # 本地模型服务不走代理（否则 requests 会读取环境变量中的 http_proxy 导致连接失败）
+    # 本地模型推理可能较慢，给予更宽松的超时时间
+    if local:
+        session = requests.Session()
+        session.trust_env = False
+        r = session.post(api_url, headers=headers, json=data, timeout=300)
+    else:
+        r = requests.post(api_url, headers=headers, json=data, timeout=120)
     if r.status_code == 200:
-        if 'error' in r.json():
+        body = r.json()
+        if 'error' in body:
             result = {
                 "error_code": r.status_code,
-                "error_msg": r.json().get("error", {}).get("message", ""),
+                "error_msg": body.get("error", {}).get("message", ""),
             }
         else:
-            result = r.json().get("choices", [{}])[0].get("message", {}).get("content", "").strip()
+            message = body.get("choices", [{}])[0].get("message", {})
+            result = (message.get("content") or "").strip()
+            if not result:
+                # 部分推理模型可能只返回了 reasoning_content
+                result = (message.get("reasoning_content") or "").strip()
     else:
+        err_msg = r.reason
+        try:
+            err_msg = r.json().get("error", {}).get("message", err_msg)
+        except Exception:
+            pass
         result = {
             "error_code": r.status_code,
-            "error_msg": r.reason,
+            "error_msg": err_msg,
         }
     return result
